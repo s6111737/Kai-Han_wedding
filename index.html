@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#fbf6f0">
+<title>婚禮照片分享 · 12.12</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fbf6f0; --paper:#fffdfa; --ink:#3b2f2a; --muted:#8a7a70; --rose:#b5452f; --rose-soft:#f3dcd6; --line:#eadfd5; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px;
+         background:var(--bg); color:var(--ink); font-family:"Noto Serif TC","PMingLiU",serif; text-align:center;
+         background-image:radial-gradient(circle at 12% 8%, #f6e3dd 0, transparent 38%), radial-gradient(circle at 90% 70%, #eef0e4 0, transparent 35%); }
+  .card { width:100%; max-width:380px; background:var(--paper); border:1px solid var(--line); border-radius:22px; padding:34px 24px;
+          box-shadow:0 12px 34px -20px rgba(120,70,50,.4); }
+  .script { font-family:"Caveat",cursive; color:var(--rose); font-size:30px; margin:0; line-height:1; }
+  h1 { font-size:26px; letter-spacing:.2em; margin:10px 0 0; }
+  h1 span { color:var(--rose); font-size:.8em; }
+  .date { font-family:"Caveat",cursive; color:var(--rose); font-size:22px; margin:0 0 22px; }
+  .spinner { width:34px; height:34px; margin:0 auto 14px; border-radius:50%; border:3px solid var(--rose-soft); border-top-color:var(--rose); animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #msg { font-size:16px; margin:0; }
+  #sub { font-size:13px; color:var(--muted); margin:6px 0 0; line-height:1.7; }
+  button { margin-top:18px; font:inherit; font-size:15px; padding:10px 26px; border-radius:999px; border:1px solid var(--rose); background:var(--rose); color:#fff; cursor:pointer; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <p class="script">Share your moments</p>
+    <h1>陳<span>♥</span>黃</h1>
+    <p class="date">2026 · 12 · 12</p>
+    <div class="spinner" id="spin"></div>
+    <p id="msg">正在前往照片上傳頁…</p>
+    <p id="sub"></p>
+    <button id="retry" class="hidden">重新嘗試</button>
+  </div>
+<script>
+  // 讀取目前的上傳網址（由新人電腦上的啟動程式自動更新 url.json）後轉址
+  const $ = id => document.getElementById(id);
+  let timer = null;
+  async function go() {
+    clearTimeout(timer);
+    $('spin').classList.remove('hidden'); $('retry').classList.add('hidden');
+    $('msg').textContent = '正在前往照片上傳頁…'; $('sub').textContent = '';
+    try {
+      const r = await fetch('url.json?t=' + Date.now(), { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.url || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(d.url)) throw new Error('offline');
+      location.replace(d.url);
+    } catch (e) {
+      $('spin').classList.add('hidden'); $('retry').classList.remove('hidden');
+      $('msg').textContent = '照片上傳系統目前尚未開啟';
+      $('sub').innerHTML = '請稍後再試，此頁會每 15 秒自動重試';
+      timer = setTimeout(go, 15000);
+    }
+  }
+  $('retry').onclick = go;
+  go();
+</script>
+</body>
+</html>
