@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#fbf6f0">
 <title>婚禮照片分享 · 12.12</title>
@@ -10,9 +10,13 @@
 <style>
   :root { --bg:#fbf6f0; --paper:#fffdfa; --ink:#3b2f2a; --muted:#8a7a70; --rose:#b5452f; --rose-soft:#f3dcd6; --line:#eadfd5; }
   * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px;
-         background:var(--bg); color:var(--ink); font-family:"Noto Serif TC","PMingLiU",serif; text-align:center;
-         background-image:radial-gradient(circle at 12% 8%, #f6e3dd 0, transparent 38%), radial-gradient(circle at 90% 70%, #eef0e4 0, transparent 35%); }
+  html, body { margin:0; height:100%; background:var(--bg); }
+  body { color:var(--ink); font-family:"Noto Serif TC","PMingLiU",serif; text-align:center; }
+  /* 上傳頁嵌在這裡顯示，網址列永遠停在固定網址 */
+  #frame { position:fixed; inset:0; width:100%; height:100%; border:0; background:var(--bg); }
+  .cover { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; padding:24px 16px;
+           background:var(--bg);
+           background-image:radial-gradient(circle at 12% 8%, #f6e3dd 0, transparent 38%), radial-gradient(circle at 90% 70%, #eef0e4 0, transparent 35%); }
   .card { width:100%; max-width:380px; background:var(--paper); border:1px solid var(--line); border-radius:22px; padding:34px 24px;
           box-shadow:0 12px 34px -20px rgba(120,70,50,.4); }
   .script { font-family:"Caveat",cursive; color:var(--rose); font-size:30px; margin:0; line-height:1; }
@@ -23,42 +27,103 @@
   @keyframes spin { to { transform:rotate(360deg); } }
   #msg { font-size:16px; margin:0; }
   #sub { font-size:13px; color:var(--muted); margin:6px 0 0; line-height:1.7; }
-  button { margin-top:18px; font:inherit; font-size:15px; padding:10px 26px; border-radius:999px; border:1px solid var(--rose); background:var(--rose); color:#fff; cursor:pointer; }
-  .hidden { display:none; }
+  .toast { position:fixed; z-index:20; left:50%; top:max(12px, env(safe-area-inset-top)); transform:translateX(-50%); width:calc(100% - 32px); max-width:420px;
+           background:var(--rose); color:#fff; font-size:14px; line-height:1.6; padding:10px 14px; border-radius:12px; box-shadow:0 8px 24px -10px rgba(0,0,0,.4); }
+  .hidden { display:none !important; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <p class="script">Share your moments</p>
-    <h1>陳<span>♥</span>黃</h1>
-    <p class="date">2026 · 12 · 12</p>
-    <div class="spinner" id="spin"></div>
-    <p id="msg">正在前往照片上傳頁…</p>
-    <p id="sub"></p>
-    <button id="retry" class="hidden">重新嘗試</button>
+  <iframe id="frame" class="hidden" title="婚禮照片上傳" allow="screen-wake-lock" referrerpolicy="origin"></iframe>
+
+  <div id="cover" class="cover">
+    <div class="card">
+      <p class="script">Share your moments</p>
+      <h1>陳<span>♥</span>黃</h1>
+      <p class="date">2026 · 12 · 12</p>
+      <div class="spinner" id="spin"></div>
+      <p id="msg">正在開啟照片上傳頁…</p>
+      <p id="sub"></p>
+    </div>
   </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
 <script>
-  // 讀取目前的上傳網址（由新人電腦上的啟動程式自動更新 url.json）後轉址
+  // 固定網址外框：讀取 url.json 取得目前的上傳網址並嵌入顯示；
+  // 每 20 秒檢查一次，上傳系統重新啟動（網址改變）時自動切換，並帶入賓客姓名。
   const $ = id => document.getElementById(id);
-  let timer = null;
-  async function go() {
-    clearTimeout(timer);
-    $('spin').classList.remove('hidden'); $('retry').classList.add('hidden');
-    $('msg').textContent = '正在前往照片上傳頁…'; $('sub').textContent = '';
-    try {
-      const r = await fetch('url.json?t=' + Date.now(), { cache: 'no-store' });
-      const d = await r.json();
-      if (!d.url || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(d.url)) throw new Error('offline');
-      location.replace(d.url);
-    } catch (e) {
-      $('spin').classList.add('hidden'); $('retry').classList.remove('hidden');
-      $('msg').textContent = '照片上傳系統目前尚未開啟';
-      $('sub').innerHTML = '請稍後再試，此頁會每 15 秒自動重試';
-      timer = setTimeout(go, 15000);
-    }
+  let frame = $('frame');
+  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // 本機測試用
+  const valid = u => /^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(u) || (LOCAL && /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(u));
+  const CHECK_MS = 20000, READY_MS = 15000;
+  let current = null, ready = false, busy = false, readyTimer = null, toastTimer = null;
+
+  const store = {
+    get() { try { return sessionStorage.getItem('guestName') || ''; } catch { return ''; } },
+    set(n) { try { n ? sessionStorage.setItem('guestName', n) : sessionStorage.removeItem('guestName'); } catch {} },
+  };
+
+  function cover(msg, sub, spin) {
+    $('msg').textContent = msg; $('sub').textContent = sub || '';
+    $('spin').classList.toggle('hidden', !spin);
+    $('cover').classList.remove('hidden');
   }
-  $('retry').onclick = go;
-  go();
+  function toast(text) {
+    $('toast').textContent = text; $('toast').classList.remove('hidden');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 8000);
+  }
+
+  async function fetchUrl() {
+    const r = await fetch('url.json?t=' + Date.now(), { cache: 'no-store' });
+    const d = await r.json();
+    return valid(d.url || '') ? d.url.replace(/\/$/, '') : null;
+  }
+
+  function load(url) {
+    current = url; ready = false;
+    const n = store.get();
+    // 每次都換一個全新的 iframe：連線失敗過的 iframe 改網址時，有些瀏覽器不會重新載入
+    const f = frame.cloneNode(false);
+    f.removeAttribute('src');
+    f.classList.remove('hidden');
+    frame.replaceWith(f); frame = f;
+    frame.src = url + '/?r=' + Date.now() + (n ? '#n=' + encodeURIComponent(n) : '');
+    clearTimeout(readyTimer);
+    readyTimer = setTimeout(() => { if (!ready) cover('正在連線上傳系統…', '系統可能剛重新啟動，請稍候，會自動重試', true); }, READY_MS);
+  }
+
+  async function check() {
+    let url;
+    try { url = await fetchUrl(); } catch { return; }          // 暫時讀不到就等下一次
+    if (!url) {
+      if (!ready) cover('照片上傳系統目前尚未開啟', '請稍後再試，此頁會自動重新連線', false);
+      return;
+    }
+    if (url !== current) {
+      const switched = !!current;
+      if (switched) {
+        try { frame.contentWindow.postMessage({ type: 'switching' }, new URL(current).origin); } catch {}
+        toast(busy ? '上傳系統已重新啟動，尚未完成的照片請重新選擇一次' : '上傳系統已重新連線');
+        busy = false;
+        setTimeout(() => load(url), 300);
+      } else load(url);
+      return;
+    }
+    if (!ready) load(url);     // 同一個網址但還沒載入成功（例如剛啟動還連不上）→ 重試
+  }
+
+  // 只接受目前嵌入的上傳頁傳來的訊息
+  window.addEventListener('message', e => {
+    if (!current || e.source !== frame.contentWindow || e.origin !== new URL(current).origin) return;
+    const d = e.data || {};
+    if (d.type === 'ready') { ready = true; clearTimeout(readyTimer); $('cover').classList.add('hidden'); }
+    else if (d.type === 'name') store.set(typeof d.name === 'string' ? d.name.slice(0, 50) : '');
+    else if (d.type === 'busy') busy = !!d.busy;
+  });
+
+  check();
+  setInterval(check, CHECK_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
 </script>
 </body>
 </html>
