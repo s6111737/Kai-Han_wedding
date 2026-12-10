@@ -29,6 +29,7 @@
   #sub { font-size:13px; color:var(--muted); margin:6px 0 0; line-height:1.7; }
   .toast { position:fixed; z-index:20; left:50%; top:max(12px, env(safe-area-inset-top)); transform:translateX(-50%); width:calc(100% - 32px); max-width:420px;
            background:var(--rose); color:#fff; font-size:14px; line-height:1.6; padding:10px 14px; border-radius:12px; box-shadow:0 8px 24px -10px rgba(0,0,0,.4); }
+  .direct { display:inline-block; margin-top:18px; font-size:15px; padding:10px 24px; border-radius:999px; background:var(--rose); color:#fff; text-decoration:none; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -43,6 +44,7 @@
       <div class="spinner" id="spin"></div>
       <p id="msg">正在開啟照片上傳頁…</p>
       <p id="sub"></p>
+      <a id="direct" class="direct hidden" href="#">直接開啟上傳頁</a>
     </div>
   </div>
 
@@ -63,9 +65,12 @@
     set(n) { try { n ? sessionStorage.setItem('guestName', n) : sessionStorage.removeItem('guestName'); } catch {} },
   };
 
-  function cover(msg, sub, spin) {
+  function cover(msg, sub, spin, direct) {
     $('msg').textContent = msg; $('sub').textContent = sub || '';
     $('spin').classList.toggle('hidden', !spin);
+    // 備用方案：直接以整頁開啟上傳頁（不經過外框）
+    $('direct').classList.toggle('hidden', !(direct && current));
+    if (current) $('direct').href = current + '/';
     $('cover').classList.remove('hidden');
   }
   function toast(text) {
@@ -87,9 +92,12 @@
     f.removeAttribute('src');
     f.classList.remove('hidden');
     frame.replaceWith(f); frame = f;
-    frame.src = url + '/?r=' + Date.now() + (n ? '#n=' + encodeURIComponent(n) : '');
+    // ?p= 告訴上傳頁外框的來源（有些瀏覽器不提供 referrer，否則上傳頁無法回報已載入）
+    frame.src = url + '/?r=' + Date.now() + '&p=' + encodeURIComponent(location.origin) + (n ? '#n=' + encodeURIComponent(n) : '');
     clearTimeout(readyTimer);
-    readyTimer = setTimeout(() => { if (!ready) cover('正在連線上傳系統…', '系統可能剛重新啟動，請稍候，會自動重試', true); }, READY_MS);
+    readyTimer = setTimeout(() => {
+      if (!ready) cover('正在連線上傳系統…', '若一直停在這裡，請按下方按鈕直接開啟', true, true);
+    }, READY_MS);
   }
 
   async function check() {
